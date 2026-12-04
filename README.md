@@ -162,6 +162,14 @@ Les prochaines ouvertures sont quasi instantanées, sans rescanner.
 
 ## 🆕 Fonctionnalités récentes
 
+### Imports d'archives
+- **Page Imports** : glisser-déposer d'archives `.zip`, `.7z`, `.rar` (stockées dans `COLLECTION_ROOT/.import/inbox`, dossier caché exclu des scans)
+- **Créer le projet** : extraction (archives imbriquées incluses, `__MACOSX`/`._*` ignorés), images redimensionnées en 1920×1080 max, JPEG qualité 80 ; le projet temporaire est créé dans `.import/work` avec l'archive
+- **Plusieurs archives → un projet** : cocher les archives (ex. part1/part2) puis nommer le projet
+- **Sans image** : bouton « Ajouter des images » sur le projet temporaire
+- **Vérification** : « Voir » ouvre le projet dans la vue détail (miniature, renommage, tags, note) puis « Valider → Collection » le déplace et l'indexe
+- **Option** : Configuration → « Créer automatiquement le projet après l'upload »
+
 ### Interface utilisateur améliorée
 - **Topbar compacte** : Police réduite pour plus d'espace
 - **Grille d'images 3:4** : Format portrait pour les images dans le détail des projets

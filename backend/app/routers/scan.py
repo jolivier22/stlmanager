@@ -198,6 +198,7 @@ def scan_collection(force: bool = False):
 
     # Pass 3: maintain legacy projects table per STL files (unchanged)
     for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith('.')]
         # Ensure per-folder metadata if folder contains any media
         try:
             folder_path = Path(dirpath)

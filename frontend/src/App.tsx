@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode, type ChangeEvent } from 'react'
-import { Home, Tags, Settings, BarChart3, RefreshCw, Search, X, Pencil, Trash2, ArrowUp } from 'lucide-react'
+import { Home, Tags, Settings, BarChart3, RefreshCw, Search, X, Pencil, Trash2, ArrowUp, Inbox, CheckCircle2 } from 'lucide-react'
+import ImportsView from './ImportsView'
 
 const API_BASE = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8091'
 
@@ -25,8 +26,8 @@ type Folder = {
 
 export default function App() {
   const [health, setHealth] = useState<string>('loading...')
-  const [view, setView] = useState<'home' | 'settings' | 'detail' | 'duplicates' | 'tags'>(() => (localStorage.getItem('stlm.view') as any) || 'home')
-  const [previousView, setPreviousView] = useState<'home' | 'settings' | 'detail' | 'duplicates' | 'tags'>('home')
+  const [view, setView] = useState<'home' | 'settings' | 'detail' | 'duplicates' | 'tags' | 'imports'>(() => (localStorage.getItem('stlm.view') as any) || 'home')
+  const [previousView, setPreviousView] = useState<'home' | 'settings' | 'detail' | 'duplicates' | 'tags' | 'imports'>('home')
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -64,6 +65,7 @@ export default function App() {
   const [autoInc, setAutoInc] = useState<boolean>(() => localStorage.getItem('stlm.autoInc') === '1')
   const [autoIncSec, setAutoIncSec] = useState<number>(() => Number(localStorage.getItem('stlm.autoIncSec') || '30'))
   const [lastIncStatus, setLastIncStatus] = useState<string>('')
+  const [autoImport, setAutoImport] = useState<boolean>(() => localStorage.getItem('stlm.autoImport') === '1')
   const [autoRefreshAfterReindex, setAutoRefreshAfterReindex] = useState<boolean>(() => localStorage.getItem('stlm.autoRefreshAfterReindex') === '1')
   // Tags catalog states
   const [tagsQ, setTagsQ] = useState<string>('')
@@ -396,6 +398,7 @@ export default function App() {
   useEffect(() => { localStorage.setItem('stlm.order', order) }, [order])
   useEffect(() => { localStorage.setItem('stlm.limit', String(limit)) }, [limit])
   useEffect(() => { try { localStorage.setItem('stlm.filterTags', JSON.stringify(filterTags)) } catch {} }, [filterTags])
+  useEffect(() => { localStorage.setItem('stlm.autoImport', autoImport ? '1' : '0') }, [autoImport])
   useEffect(() => { localStorage.setItem('stlm.autoRefreshAfterReindex', autoRefreshAfterReindex ? '1' : '0') }, [autoRefreshAfterReindex])
   useEffect(() => { localStorage.setItem('stlm.autoTagsInc', autoTagsInc ? '1' : '0') }, [autoTagsInc])
   useEffect(() => { localStorage.setItem('stlm.autoTagsSec', String(autoTagsSec)) }, [autoTagsSec])
@@ -734,11 +737,26 @@ export default function App() {
       }
       pushToast('Projet supprimé', 'success')
       setFolders((prev: any[]) => Array.isArray(prev) ? prev.filter((f: any) => f.path !== detail.path) : prev)
+      const wasImport = !!detail.is_import
       setDetail(null)
-      setView('home')
-      await loadFolders()
+      setView(wasImport ? 'imports' : 'home')
+      if (!wasImport) await loadFolders()
     } catch (e) {
       pushToast('Erreur suppression du projet', 'error')
+    }
+  }
+
+  const publishImport = async () => {
+    if (!detail?.is_import) return
+    try {
+      const r = await fetch(`${API_BASE}/imports/projects/publish?name=${encodeURIComponent(detail.name)}`, { method: 'POST' })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) { pushToast(d?.detail || 'Erreur lors de la validation', 'error'); return }
+      pushToast(`« ${d.name} » ajouté à la collection`, 'success')
+      setPreviousView('home')
+      setSelectedPath(d.path)
+    } catch {
+      pushToast('Erreur lors de la validation', 'error')
     }
   }
 
@@ -796,7 +814,7 @@ export default function App() {
       setTagsLoading(false)
     }
   }
-  const openDetail = async (path: string, fromView?: 'home' | 'settings' | 'detail' | 'duplicates' | 'tags') => { 
+  const openDetail = async (path: string, fromView?: 'home' | 'settings' | 'detail' | 'duplicates' | 'tags' | 'imports') => { 
     // Save current scroll position
     const currentView = fromView || view;
     const currentScrollY = window.scrollY;
@@ -886,6 +904,7 @@ export default function App() {
         <NavItem icon={<Home size={18} />} label="Accueil" active={view==='home'} onClick={() => { setView('home') }} />
         <NavItem icon={<Tags size={18} />} label="Tags" active={view==='tags'} onClick={() => setView('tags')} />
         <NavItem icon={<BarChart3 size={18} />} label="Doublons" active={view==='duplicates'} onClick={() => setView('duplicates')} />
+        <NavItem icon={<Inbox size={18} />} label="Imports" active={view==='imports' || (view==='detail' && !!detail?.is_import)} onClick={() => setView('imports')} />
         <NavItem icon={<Settings size={18} />} label="Configuration" active={view==='settings'} onClick={() => setView('settings')} />
         <div className="mt-auto" />
       </aside>
@@ -895,7 +914,7 @@ export default function App() {
         {/* Topbar */}
         <div className="sticky top-0 z-10 bg-zinc-950/80 backdrop-blur border-b border-zinc-800">
           <div className="max-w-7xl mx-auto px-4 py-3">
-            {view !== 'duplicates' && view !== 'settings' && view !== 'tags' && (
+            {view !== 'duplicates' && view !== 'settings' && view !== 'tags' && view !== 'imports' && (
               <>
                 {/* Search row (full width, above controls) */}
                 <div className="relative flex-1 mb-3">
@@ -959,7 +978,7 @@ export default function App() {
                 )}
               </div>
             )}
-            {view !== 'duplicates' && view !== 'settings' && view !== 'tags' && (
+            {view !== 'duplicates' && view !== 'settings' && view !== 'tags' && view !== 'imports' && (
               <>
                 {/* Controls row: filters, sorts, actions */}
                 <div className="flex items-center gap-2">
@@ -1320,6 +1339,14 @@ export default function App() {
             /* Detail view */
             <div>
               <button onClick={() => setView(previousView)} className="mb-4 px-3 py-1.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-100">← Retour</button>
+              {detail?.is_import && (
+                <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-700 bg-amber-950/40 px-3 py-2 text-sm text-amber-100">
+                  <span className="flex-1">Projet temporaire (Imports) : vérifie le résultat, renomme, choisis la miniature ou ajoute des fichiers, puis valide.</span>
+                  <button onClick={publishImport} className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-600 text-white inline-flex items-center gap-1">
+                    <CheckCircle2 size={14} /> Valider → Collection
+                  </button>
+                </div>
+              )}
               {detail ? (
                 <div>
                   {/* Hero section */}
@@ -1704,6 +1731,16 @@ export default function App() {
                 <div className="text-zinc-400">Chargement…</div>
               )}
             </div>
+          ) : view === 'imports' ? (
+            <ImportsView
+              apiBase={API_BASE}
+              autoProcess={autoImport}
+              pushToast={pushToast}
+              openConfirm={openConfirm}
+              openProject={(p) => openDetail(p, 'imports')}
+              fileUrl={fileUrl}
+              formatBytes={formatBytes}
+            />
           ) : view === 'settings' ? (
             /* Settings view */
             <div className="max-w-2xl">
@@ -1744,6 +1781,13 @@ export default function App() {
                   </label>
                   <span className="text-xs text-zinc-500">(évite les retours intempestifs de page)</span>
                 </div>
+
+                <hr className="border-zinc-800" />
+                <h3 className="text-md font-semibold">Imports</h3>
+                <label className="flex items-center gap-2 text-sm text-zinc-300">
+                  <input type="checkbox" checked={autoImport} onChange={(e) => setAutoImport(e.target.checked)} />
+                  Créer automatiquement le projet après l'upload d'une archive
+                </label>
 
                 <hr className="border-zinc-800" />
                 <h3 className="text-md font-semibold">Catalogue de tags</h3>

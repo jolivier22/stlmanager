@@ -16,6 +16,18 @@ VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v"}
 ARCHIVE_EXT = {".zip", ".7z", ".rar"}
 
 
+def _is_import_path(p: Path | str) -> bool:
+    """True si le chemin est dans le dossier caché d'import (.import) de la collection."""
+    root = os.getenv("COLLECTION_ROOT")
+    if not root:
+        return False
+    try:
+        Path(p).resolve().relative_to((Path(root) / ".import").resolve())
+        return True
+    except Exception:
+        return False
+
+
 def count_media(folder: Path):
     images = 0
     gifs = 0
@@ -362,6 +374,8 @@ def upload_to_project(path: str = Query(..., description="Chemin absolu du proje
         pass
 
     try:
+        if _is_import_path(folder_path):
+            return {"written": written}
         conn = get_connection()
         cur = conn.cursor()
         rec = _build_folder_record(folder_path)
@@ -1336,10 +1350,20 @@ def get_folder_detail(path: str = Query(..., description="Chemin absolu d'un pro
         (path,),
     )
     row = cur.fetchone()
+    is_import = False
+    if not row and _is_import_path(path) and Path(path).is_dir():
+        # Projet temporaire (page Imports): non indexé, construit à la volée
+        is_import = True
+        row = _build_folder_record(Path(path))
+        cur.execute("SELECT thumbnail_path FROM preview_overrides WHERE path = ?", (path,))
+        po = cur.fetchone()
+        if po and po[0]:
+            row["thumbnail_path"] = po[0]
     conn.close()
     if not row:
         raise HTTPException(status_code=404, detail="Projet introuvable")
     base = dict(row)
+    base["is_import"] = is_import
     base["tags"] = _split_tags_csv(base.get("tags"))
     counts = {
         "images": base.pop("images"),
@@ -1532,27 +1556,28 @@ def delete_file(file: str = Query(..., description="Chemin absolu du fichier à 
         rec = _build_folder_record(folder_path)
         conn = get_connection()
         cur = conn.cursor()
-        cur.execute(
-            """
-            INSERT INTO folder_index(path, name, rel, mtime, images, gifs, videos, archives, stls, tags, rating, thumbnail_path)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(path) DO UPDATE SET
-              name=excluded.name,
-              rel=excluded.rel,
-              mtime=excluded.mtime,
-              images=excluded.images,
-              gifs=excluded.gifs,
-              videos=excluded.videos,
-              archives=excluded.archives,
-              stls=excluded.stls,
-              tags=excluded.tags,
-              rating=COALESCE(folder_index.rating, excluded.rating),
-              thumbnail_path=excluded.thumbnail_path
-            """,
-            (
-                rec["path"], rec["name"], rec["rel"], rec["mtime"], rec["images"], rec["gifs"], rec["videos"], rec["archives"], rec["stls"], rec["tags"], rec["rating"], rec["thumbnail_path"],
-            ),
-        )
+        if not _is_import_path(folder_path):
+            cur.execute(
+                """
+                INSERT INTO folder_index(path, name, rel, mtime, images, gifs, videos, archives, stls, tags, rating, thumbnail_path)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(path) DO UPDATE SET
+                  name=excluded.name,
+                  rel=excluded.rel,
+                  mtime=excluded.mtime,
+                  images=excluded.images,
+                  gifs=excluded.gifs,
+                  videos=excluded.videos,
+                  archives=excluded.archives,
+                  stls=excluded.stls,
+                  tags=excluded.tags,
+                  rating=COALESCE(folder_index.rating, excluded.rating),
+                  thumbnail_path=excluded.thumbnail_path
+                """,
+                (
+                    rec["path"], rec["name"], rec["rel"], rec["mtime"], rec["images"], rec["gifs"], rec["videos"], rec["archives"], rec["stls"], rec["tags"], rec["rating"], rec["thumbnail_path"],
+                ),
+            )
         # Si une preview_override pointait sur ce fichier supprimé, l'effacer
         cur.execute("DELETE FROM preview_overrides WHERE path = ? AND thumbnail_path = ?", (str(folder_path), str(target)))
         conn.commit()
